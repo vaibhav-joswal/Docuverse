@@ -208,8 +208,9 @@ function Workspace({ account, exit, dark, toggleTheme }: {
   }, [dialog, dialogBusy]);
 
   function switchChat(id: string) {
+    if (id && id === conversation) { setPanel(null); return; }
     setConversation(id);
-    if (id !== conversation || !id) setMessages([]);
+    setMessages([]);
     setSources([]);
     setPreview(null);
     lastPayload.current = null;
@@ -291,6 +292,7 @@ function Workspace({ account, exit, dark, toggleTheme }: {
     if (!payload.question || busy || !workspace || !completed) return;
     setBusy(true);
     setError("");
+    setNotice("");
     setStream("");
     setStatus("Preparing evidence");
     setPreview(null);

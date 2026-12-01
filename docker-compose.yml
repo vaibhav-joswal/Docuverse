@@ -1,0 +1,68 @@
+name: documind-ai
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: documind
+      POSTGRES_USER: documind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-documind-password}
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U documind"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        WITH_MODELS: ${WITH_MODELS:-0}
+    environment: &backend
+      DATABASE_URL: postgresql://documind:${POSTGRES_PASSWORD:-local-documind-password}@postgres:5432/documind
+      JWT_SECRET: ${JWT_SECRET:-local-compose-only-documind-key-replace-before-deploy}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      LLM_PROVIDER: ${LLM_PROVIDER:-extractive}
+      LLM_MODEL: ${LLM_MODEL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-hash-v1}
+      RERANK_MODEL: ${RERANK_MODEL:-}
+      APP_ENV: ${APP_ENV:-development}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      INIT_DB: 0
+      INLINE_WORKER: 0
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 5s
+      timeout: 4s
+      retries: 25
+    volumes:
+      - modelcache:/tmp/fastembed_cache
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        WITH_MODELS: ${WITH_MODELS:-0}
+    command: [python, -m, backend.worker]
+    environment: *backend
+    depends_on:
+      api: { condition: service_healthy }
+    volumes:
+      - modelcache:/tmp/fastembed_cache
+  frontend:
+    build:
+      context: frontend
+      args:
+        API_ORIGIN: http://api:8000
+    depends_on:
+      api: { condition: service_healthy }
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  pgdata:
+  modelcache:

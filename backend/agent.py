@@ -12,7 +12,7 @@ from .store import Session
 
 Mode = Literal["auto", "chat", "summary", "compare", "report", "extract", "questions", "quiz", "timeline", "table"]
 PROVIDERS = {
-    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "llama-3.3-70b-versatile"),
+    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "openai/gpt-oss-20b"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                "GEMINI_API_KEY", "gemini-2.5-flash"),
 }
@@ -145,7 +145,8 @@ def generate(state: State):
     evidence = [{"id": item["id"], "text": item["excerpt"], "document": item["name"]}
                 for item in state["citations"]]
     response = httpx.post(url, headers={"Authorization": f"Bearer {key}"}, timeout=30, json={
-        "model": os.getenv("LLM_MODEL", model), "temperature": 0.2, "max_tokens": 1100,
+        "model": os.getenv("LLM_MODEL") or model, "temperature": 0.2,
+        ("max_completion_tokens" if PROVIDER == "groq" else "max_tokens"): 1500,
         "messages": [
             {"role": "system", "content": instructions},
             {"role": "user", "content": json.dumps({

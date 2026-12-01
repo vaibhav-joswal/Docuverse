@@ -1,0 +1,12 @@
+.git
+.env
+**/.env
+**/.env.local
+**/node_modules
+**/.next
+**/__pycache__
+**/test-results
+**/playwright-report
+*.db*
+cache
+doc_cache

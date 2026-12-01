@@ -85,12 +85,16 @@ async def validation_error(_, error):
 
 @app.middleware("http")
 async def request_limits(request: Request, call_next):
-    if request.method == "POST" and request.url.path.endswith("/documents"):
+    if request.method in {"POST", "PATCH"}:
+        is_upload = request.method == "POST" and request.url.path.endswith("/documents")
         length = request.headers.get("content-length")
+        max_size = MAX_BYTES + 65536 if is_upload else 32768
+        if length is None and not is_upload and not request.headers.get("transfer-encoding"):
+            length = "0"
         if length is None or not length.isdecimal() or len(length) > 12:
-            return JSONResponse({"detail": "Specify the upload content length."}, status_code=411)
-        if int(length) > MAX_BYTES + 65536:
-            return JSONResponse({"detail": "The file exceeds 8 MB."}, status_code=413)
+            return JSONResponse({"detail": "Specify the request content length."}, status_code=411)
+        if int(length) > max_size:
+            return JSONResponse({"detail": "The request exceeds the allowed size."}, status_code=413)
     result = await call_next(request)
     if request.url.path.startswith("/api/"):
         result.headers["Cache-Control"] = "no-store"
