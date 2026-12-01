@@ -205,3 +205,44 @@ def test_provider_request_and_evidence_validation(monkeypatch, provider, key_nam
     result = agent.verify({**state, **agent.generate(state)})
     assert result["answer"] == "The budget was $48,000. [1]"
     assert result["citations"] == [citation]
+
+
+def test_inline_worker_parks_until_committed_work_wakes_it(monkeypatch):
+    from threading import Event, Thread
+
+    from backend import worker
+    from backend.store import Base, engine
+
+    Base.metadata.create_all(engine)
+    stop = Event()
+    parked = Event()
+    resumed = Event()
+    calls = []
+
+    class ObservedWakeup(Event):
+        def wait(self, timeout=None):
+            if timeout is None:
+                parked.set()
+            return super().wait(timeout)
+
+    def process():
+        calls.append(True)
+        if len(calls) == 2:
+            resumed.set()
+        return False
+
+    monkeypatch.setattr(worker, "process_one", process)
+    wakeup = ObservedWakeup()
+    thread = Thread(target=worker.run_inline, args=(stop, wakeup), daemon=True)
+    thread.start()
+    try:
+        assert parked.wait(3)
+        assert len(calls) == 1
+        wakeup.set()
+        assert resumed.wait(3)
+        assert len(calls) == 2
+    finally:
+        stop.set()
+        wakeup.set()
+        thread.join(3)
+    assert not thread.is_alive()

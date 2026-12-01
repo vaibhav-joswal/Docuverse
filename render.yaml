@@ -1,4 +1,4 @@
-# Free-tier compute profile. Supply a durable PostgreSQL connection.
+# Free Docker API. Deploy the Next.js frontend on Vercel.
 services:
   - type: web
     name: documind-ai-api
@@ -23,17 +23,6 @@ services:
       - key: WEB_ORIGIN
         sync: false
       - key: LLM_PROVIDER
-        value: extractive
-  - type: web
-    name: documind-ai-web
-    runtime: docker
-    region: singapore
-    plan: free
-    branch: feature/documind-v2
-    dockerContext: ./frontend
-    dockerfilePath: ./frontend/Dockerfile
-    healthCheckPath: /
-    autoDeployTrigger: checksPass
-    envVars:
-      - key: API_ORIGIN
+        value: groq
+      - key: GROQ_API_KEY
         sync: false

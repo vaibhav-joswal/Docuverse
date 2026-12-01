@@ -1,15 +1,17 @@
 # Deployment
 
-The `render.yaml` Blueprint configures two Docker web services on the feature branch. The API is directly accessible for Swagger. The frontend proxies API requests through Next.js so refresh cookies remain first-party. This profile runs the ingestion worker in the API process and uses external PostgreSQL for persistence.
+## Free portfolio setup
 
-## Render setup
+The Render Blueprint provisions one free Docker API. Vercel serves the Next.js frontend, Neon stores the data, and Groq generates answers. Next.js proxies browser API calls to Render so the refresh cookie remains first-party.
 
-1. Publish `feature/documind-v2` and run the GitHub workflow. Install the Render GitHub app for this repository if linking the two services to CI-gated deploys.
-2. Create the Blueprint in the intended Render workspace. Use the exact assigned public frontend URL for API `WEB_ORIGIN` and the public API URL for frontend `API_ORIGIN`. The frontend URL has no trailing slash. `API_ORIGIN` is compiled during the frontend Docker build, so rebuild after changing it.
-3. Supply `DATABASE_URL` for a durable PostgreSQL database. Generate or use the generated `JWT_SECRET` and retain it across deployments. Keep `APP_ENV=production` and `COOKIE_SECURE=1`.
-4. Optional provider configuration uses `LLM_PROVIDER`, one corresponding API key, and an optional `LLM_MODEL`. Set the values in Render alongside the database connection. For external model mode, allow the required egress and verify that the provider plan and retention terms suit your workload.
-5. The backend container runs `alembic upgrade head` before startup. Check `/readyz` and `/docs`. Open the frontend and run the [browser workflow](../frontend/tests/workspace.spec.ts) with `DOCUMIND_TEST_URL` set to its public URL.
+1. Create a Neon Free project and copy its PostgreSQL connection string with TLS enabled. Keep the value in the deployment secret settings.
+2. Deploy the API from `feature/documind-v2` in the intended Render workspace. Use the Blueprint or a free Docker web service with `backend/Dockerfile` and the repository root as the build context. The container runs `alembic upgrade head` before starting.
+3. Use `DATABASE_URL`, a generated `JWT_SECRET`, `APP_ENV=production`, `COOKIE_SECURE=1`, `INLINE_WORKER=1`, `LLM_PROVIDER=groq`, and the Free tier's `GROQ_API_KEY` on Render. Keep `EMBEDDING_MODEL` and `RERANK_MODEL` at their lightweight defaults on this profile.
+4. Import the repository into Vercel Hobby with `frontend` as the root directory and `feature/documind-v2` as the production branch for the demo. Set Vercel's `API_ORIGIN` to the public Render API origin. Use the stable Vercel origin for Render's `WEB_ORIGIN`, without a trailing slash.
+5. Verify the API at `/readyz` and `/docs`, then run the [browser workflow](../frontend/tests/workspace.spec.ts) with `DOCUMIND_TEST_URL` set to the Vercel origin.
 6. Set GitHub repository variables `DOCUMIND_PUBLIC_API` and `DOCUMIND_PUBLIC_WEB` after both origins are reachable to enable future health checks.
+
+The inline worker wakes when a committed upload, demo, or retry creates work. It also recovers interrupted work on startup and at lease expiry. When the queue is empty it waits without querying PostgreSQL, allowing Neon compute to go idle.
 
 For a separate Render worker, use the API image and start it with `python -m backend.worker`. Set `INLINE_WORKER=0` on the web API after verifying the worker can consume jobs. The worker needs the same database and embedding model, and it must start after the migration. Use `WITH_MODELS=1` to install the optional model runtime during container builds. The MiniLM/BGE benchmark required approximately 2 GiB of peak memory on the test machine. Benchmark model memory under representative traffic and size the instance with headroom.
 
@@ -17,13 +19,13 @@ For a separate Render worker, use the API image and start it with `python -m bac
 
 | Component | Configured portfolio profile | Cost or constraint |
 | --- | --- | --- |
-| Frontend/API compute | Two free Render web instances | $0 within included usage. They share workspace quotas and can sleep. |
-| PostgreSQL | External database URL | Provider-dependent. Render's free database expires after 30 days. |
+| Frontend/API compute | Vercel Hobby and one free Render web instance | $0 within included usage. The Render API can sleep and shares workspace quotas. |
+| PostgreSQL | Neon Free | Governed by the Neon Free project's storage and compute allowances. |
 | Worker | Inline with the free API | Included in the API instance. A separate Render worker requires paid compute. |
 | Storage and vectors | PostgreSQL | Included within the database quota and billed with its storage use. |
-| Generation | Local extractive mode | No token charges. Configured Groq or Gemini usage follows the provider plan. |
+| Generation | Groq Free | Governed by the account's free rate and token limits. |
 
-Check [Render free-tier terms](https://render.com/docs/free), [Render pricing](https://render.com/pricing), and the selected provider's quota and billing terms before enabling hosted features. No cloud resources were provisioned for this implementation.
+Check [Render free-tier terms](https://render.com/docs/free), [Render pricing](https://render.com/pricing), and the selected provider's quota and billing terms before enabling hosted features.
 
 ## Smoke tests
 

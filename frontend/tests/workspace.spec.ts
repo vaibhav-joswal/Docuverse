@@ -51,7 +51,8 @@ test("demo, multi-file upload, source-grounded chat, reports, history and privac
   await page.getByLabel("Analysis mode").selectOption("report");
   await page.getByRole("textbox", { name: "Ask a question" }).fill("Write a research report on the water studies.");
   await page.getByRole("button", { name: "Send question" }).click();
-  await expect(page.locator(".markdown")).toContainText("Research brief");
+  await expect(page.locator(".markdown")).toContainText(/field lab|coastal|harbor|river/i);
+  await expect(page.getByRole("button", { name: /Source \d+:/ }).first()).toBeVisible();
   const markdown = page.waitForEvent("download");
   await page.getByRole("button", { name: "Markdown", exact: true }).click();
   expect((await markdown).suggestedFilename()).toBe("documind-report.md");

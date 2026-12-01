@@ -3,7 +3,7 @@ import logging
 import os
 import time
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 from .ingestion import chunk
 from .retrieval import MODEL, embed
@@ -85,6 +85,27 @@ def process_one() -> bool:
                          progress=0, lease_token=None,
                          error=str(error) if permanent else "Document processing failed. Try again.")
     return True
+
+
+def run_inline(stop, wakeup) -> None:
+    """Drain committed work on demand and recover interrupted jobs at lease expiry."""
+    next_check = 0.0
+    while not stop.is_set():
+        wakeup.wait(timeout=next_check)
+        wakeup.clear()
+        if stop.is_set():
+            return
+        try:
+            while not stop.is_set() and process_one():
+                pass
+            if stop.is_set():
+                return
+            with Session() as db:
+                lease_until = db.scalar(select(func.min(Job.lease_until)).where(Job.status == "running"))
+            next_check = max(1, lease_until - now() + 1) if lease_until is not None else None
+        except Exception as error:
+            logger.error("queue error type=%s", type(error).__name__)
+            next_check = 30
 
 
 def run(stop=None) -> None:

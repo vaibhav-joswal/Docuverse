@@ -48,13 +48,13 @@ from .store import (
     engine,
     now,
 )
-from .worker import run
+from .worker import run_inline
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_):
+async def lifespan(application):
     if PROVIDER not in {"extractive", *PROVIDERS}:
         raise RuntimeError("Unsupported LLM_PROVIDER")
     if os.getenv("APP_ENV") == "production" and (
@@ -65,13 +65,18 @@ async def lifespan(_):
         Base.metadata.create_all(engine)
     stop = threading.Event()
     worker = None
+    wakeup = threading.Event()
     if os.getenv("INLINE_WORKER", "1") == "1":
-        worker = threading.Thread(target=run, args=(stop,), daemon=True)
+        worker = threading.Thread(target=run_inline, args=(stop, wakeup), daemon=True)
         worker.start()
-    yield
-    stop.set()
-    if worker:
-        worker.join(timeout=2)
+    application.state.ingestion_wakeup = wakeup if worker else None
+    try:
+        yield
+    finally:
+        stop.set()
+        wakeup.set()
+        if worker:
+            worker.join(timeout=2)
 
 
 app = FastAPI(title="DocuMind AI", version="2.0.0", lifespan=lifespan)
@@ -162,6 +167,11 @@ def document_view(document, job):
             "progress": job.progress, "error": job.error}
 
 
+def wake_ingestion(request: Request) -> None:
+    if request.app.state.ingestion_wakeup is not None:
+        request.app.state.ingestion_wakeup.set()
+
+
 def queue_document(db, workspace, filename, contents):
     doc = Document(workspace_id=workspace.id, name=filename, extension=Path(filename).suffix.lower(),
                    size=len(contents), digest=hashlib.sha256(contents).hexdigest(), content=contents)
@@ -231,6 +241,7 @@ def demo(request: Request, response: Response, db=Depends(database)):
         queue_document(db, workspace, name, contents.encode())
     session = create_session(db, user, response)
     db.commit()
+    wake_ingestion(request)
     return session
 
 
@@ -303,7 +314,7 @@ def documents(workspace_id: str, user=Depends(current_user), db=Depends(database
 
 
 @app.post("/api/workspaces/{workspace_id}/documents", status_code=202)
-def upload(workspace_id: str, file: UploadFile = File(), user=Depends(current_user), db=Depends(database)):
+def upload(workspace_id: str, request: Request, file: UploadFile = File(), user=Depends(current_user), db=Depends(database)):
     workspace = owned_workspace(db, user, workspace_id)
     rates.check(("upload", user.id), 20, 300)
     filename = re.sub(r"[\x00-\x1f\x7f]", "", (file.filename or "").replace("\\", "/").split("/")[-1])
@@ -321,6 +332,7 @@ def upload(workspace_id: str, file: UploadFile = File(), user=Depends(current_us
     try:
         doc, job = queue_document(db, workspace, filename, contents)
         db.commit()
+        wake_ingestion(request)
         return document_view(doc, job)
     except IntegrityError as error:
         db.rollback()
@@ -361,7 +373,7 @@ def remove_document(document_id: str, user=Depends(current_user), db=Depends(dat
 
 
 @app.post("/api/documents/{document_id}/retry", status_code=202)
-def retry_document(document_id: str, user=Depends(current_user), db=Depends(database)):
+def retry_document(document_id: str, request: Request, user=Depends(current_user), db=Depends(database)):
     doc = owned_document(db, user, document_id)
     rates.check(("retry", user.id), 10, 300)
     job = db.scalar(select(Job).where(Job.document_id == doc.id).with_for_update())
@@ -369,6 +381,7 @@ def retry_document(document_id: str, user=Depends(current_user), db=Depends(data
         raise HTTPException(409, "Only failed jobs can be retried.")
     job.status, job.attempts, job.progress, job.error = "queued", 0, 0, None
     db.commit()
+    wake_ingestion(request)
     return document_view(doc, job)
 
 
