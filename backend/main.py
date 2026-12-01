@@ -57,10 +57,16 @@ logger = logging.getLogger(__name__)
 async def lifespan(application):
     if PROVIDER not in {"extractive", *PROVIDERS}:
         raise RuntimeError("Unsupported LLM_PROVIDER")
-    if os.getenv("APP_ENV") == "production" and (
-        engine.dialect.name != "postgresql" or len(os.getenv("JWT_SECRET", "")) < 32 or not cookie_secure
-    ):
-        raise RuntimeError("Production requires PostgreSQL, a JWT secret and secure cookies.")
+    if os.getenv("APP_ENV") == "production":
+        invalid = []
+        if engine.dialect.name != "postgresql":
+            invalid.append("DATABASE_URL must point to PostgreSQL")
+        if len(os.getenv("JWT_SECRET", "")) < 32:
+            invalid.append("JWT_SECRET must be at least 32 characters")
+        if not cookie_secure:
+            invalid.append("COOKIE_SECURE must be 1")
+        if invalid:
+            raise RuntimeError("Invalid production settings. " + ". ".join(invalid) + ".")
     if os.getenv("INIT_DB", "1") == "1":
         Base.metadata.create_all(engine)
     stop = threading.Event()
