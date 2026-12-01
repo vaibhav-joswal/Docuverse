@@ -327,7 +327,7 @@ def upload(workspace_id: str, file: UploadFile = File(), user=Depends(current_us
 def preview(document_id: str, user=Depends(current_user), db=Depends(database)):
     doc = owned_document(db, user, document_id)
     passages = db.scalars(select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.position)).all()
-    return {"name": doc.name, "passages": [
+    return {"name": doc.name, "document_id": doc.id, "passages": [
         {"id": item.id, "page": item.page, "section": item.section, "text": item.text} for item in passages
     ]}
 
@@ -343,9 +343,10 @@ def download(document_id: str, user=Depends(current_user), db=Depends(database))
 @app.delete("/api/documents/{document_id}", status_code=204)
 def remove_document(document_id: str, user=Depends(current_user), db=Depends(database)):
     doc = owned_document(db, user, document_id)
-    messages = db.scalars(select(Message).join(Conversation).where(
-        Conversation.workspace_id == doc.workspace_id, Message.role == "assistant"
-    ))
+    db.execute(select(Workspace.id).where(Workspace.id == doc.workspace_id).with_for_update())
+    messages = db.scalars(select(Message).where(Message.conversation_id.in_(select(Conversation.id).where(
+        Conversation.workspace_id == doc.workspace_id
+    )), Message.role == "assistant"))
     for item in messages:
         if any(citation["document_id"] == doc.id for citation in item.citations):
             item.content = "This response was removed because a source document was deleted."
@@ -420,7 +421,7 @@ def sse(event: str, data) -> str:
 def ask(conversation_id: str, payload: ChatInput, user=Depends(current_user), db=Depends(database)):
     conversation = owned_conversation(db, user, conversation_id)
     rates.check(("ask", user.id), 20, 300)
-    if payload.document_ids:
+    if payload.document_ids and not payload.regenerate:
         allowed = set(db.scalars(select(Document.id).where(
             Document.workspace_id == conversation.workspace_id, Document.id.in_(payload.document_ids)
         )))
@@ -434,11 +435,19 @@ def ask(conversation_id: str, payload: ChatInput, user=Depends(current_user), db
     previous = history[1 if payload.regenerate else 0].content if len(history) > int(payload.regenerate) else ""
     if db.scalar(select(func.count()).select_from(Message).where(Message.conversation_id == conversation_id)) >= 200:
         raise HTTPException(409, "Start a new conversation to continue.")
-    state = {"workspace": conversation.workspace_id, "documents": payload.document_ids, "question": payload.question,
-             "previous": previous, "requested": payload.mode, "trace": []}
-    if not payload.regenerate:
-        question = Message(conversation_id=conversation_id, role="user", content=payload.question)
+    if payload.regenerate:
+        question = history[0]
+        requested = question.request_options.get("mode", "auto")
+        doc_ids = question.request_options.get("document_ids", [])
+    else:
+        requested, doc_ids = payload.mode, payload.document_ids
+        question = Message(conversation_id=conversation_id, role="user", content=payload.question,
+                           request_options={"mode": requested, "document_ids": doc_ids})
         db.add(question)
+        db.flush()
+    question_id = question.id
+    state = {"workspace": conversation.workspace_id, "documents": doc_ids, "question": payload.question,
+             "previous": previous, "requested": requested, "trace": []}
     db.commit()
 
     def stream():
@@ -458,15 +467,11 @@ def ask(conversation_id: str, payload: ChatInput, user=Depends(current_user), db
                 source_ids = {item["document_id"] for item in citations}
                 if source_ids != set(writer.scalars(select(Document.id).where(Document.id.in_(source_ids)))):
                     raise RuntimeError("A source document was removed.")
-                if payload.regenerate:
-                    latest = writer.scalar(select(Message).where(
-                        Message.conversation_id == conversation_id
-                    ).order_by(Message.created_at.desc(), Message.id.desc()).limit(1))
-                    if latest and latest.role == "assistant":
-                        writer.delete(latest)
-                message = Message(conversation_id=conversation_id, role="assistant", content=answer,
-                                  citations=citations, trace=trace)
-                writer.add(message)
+                message = writer.scalar(select(Message).where(Message.reply_to == question_id))
+                if message is None:
+                    message = Message(conversation_id=conversation_id, role="assistant", reply_to=question_id)
+                    writer.add(message)
+                message.content, message.citations, message.trace = answer, citations, trace
                 writer.flush()
             for start in range(0, len(answer), 72):
                 yield sse("delta", answer[start:start + 72])

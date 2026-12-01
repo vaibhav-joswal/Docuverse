@@ -5,11 +5,13 @@ import secrets
 from collections import OrderedDict, deque
 from threading import Lock
 from time import monotonic
+from typing import Annotated
 
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .store import RefreshSession, now
 
@@ -50,11 +52,10 @@ def create_session(db, user, response):
                                              "demo": user.demo}}
 
 
-def subject(request: Request) -> str:
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() == "bearer":
+def subject(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]) -> str:
+    if credentials is not None:
         try:
-            return jwt.decode(token, SECRET, algorithms=["HS256"], audience="documind-api",
+            return jwt.decode(credentials.credentials, SECRET, algorithms=["HS256"], audience="documind-api",
                               issuer="documind", options={"require": ["sub", "exp"]})["sub"]
         except jwt.InvalidTokenError:
             pass
