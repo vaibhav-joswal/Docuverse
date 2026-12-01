@@ -10,3 +10,9 @@
 *.db*
 cache
 doc_cache
+
+# Render can place these runtime secret files in the Docker build context.
+DATABASE_URL
+JWT_SECRET
+GROQ_API_KEY
+GEMINI_API_KEY

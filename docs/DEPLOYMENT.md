@@ -7,6 +7,7 @@ The Render Blueprint provisions one free Docker API. Vercel serves the Next.js f
 1. Create a Neon Free project and copy its PostgreSQL connection string with TLS enabled. Keep the value in the deployment secret settings.
 2. Deploy the API from `feature/documind-v2` in the intended Render workspace. Use the Blueprint or a free Docker web service with `backend/Dockerfile` and the repository root as the build context. The container runs `alembic upgrade head` before starting.
 3. Use `DATABASE_URL`, a generated `JWT_SECRET`, `APP_ENV=production`, `COOKIE_SECURE=1`, `INLINE_WORKER=1`, `LLM_PROVIDER=groq`, and the Free tier's `GROQ_API_KEY` on Render. Keep `EMBEDDING_MODEL` and `RERANK_MODEL` at their lightweight defaults on this profile.
+   The Docker API also accepts a Render Secret File named for each of `DATABASE_URL`, `JWT_SECRET`, `GROQ_API_KEY`, and `GEMINI_API_KEY`. Store only the raw value in each file. An explicitly set environment variable takes precedence.
 4. Import the repository into Vercel Hobby with `frontend` as the root directory and `feature/documind-v2` as the production branch for the demo. Set Vercel's `API_ORIGIN` to the public Render API origin. Use the stable Vercel origin for Render's `WEB_ORIGIN`, without a trailing slash.
 5. Verify the API at `/readyz` and `/docs`, then run the [browser workflow](../frontend/tests/workspace.spec.ts) with `DOCUMIND_TEST_URL` set to the Vercel origin.
 6. Set GitHub repository variables `DOCUMIND_PUBLIC_API` and `DOCUMIND_PUBLIC_WEB` after both origins are reachable to enable future health checks.

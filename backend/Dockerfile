@@ -9,8 +9,10 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && if [ "$WITH_MODELS" = "1" ]; then pip install --no-cache-dir -r requirements-models.txt; fi
 COPY backend ./backend
 COPY alembic.ini .
-RUN useradd --create-home appuser && chown -R appuser:appuser /app
+RUN groupadd --gid 1000 appuser \
+    && useradd --create-home --uid 1000 --gid appuser appuser \
+    && chown -R appuser:appuser /app
 USER appuser
 ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata INIT_DB=0
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "backend/start.sh"]
