@@ -5,6 +5,7 @@ import os
 import re
 from collections import Counter
 from functools import lru_cache
+from itertools import islice, zip_longest
 
 import numpy as np
 from sqlalchemy import select
@@ -30,6 +31,18 @@ def embedding_model():
 def rerank_model():
     from fastembed.rerank.cross_encoder import TextCrossEncoder
     return TextCrossEncoder(model_name=RERANKER, threads=2)
+
+
+def is_overview_report(question: str) -> bool:
+    words = set(tokens(question))
+    overview_terms = {
+        "write", "create", "generate", "prepare", "draft", "research", "report", "brief",
+        "key", "main", "findings", "supporting", "evidence", "limitations",
+        "selected", "document", "documents", "source", "sources", "uploaded", "file", "files",
+        "based", "using", "summarize", "summary", "overview", "concise", "short", "detailed",
+        "overall", "include", "find", "results", "recommendations", "conclusions", "give",
+    }
+    return bool(words & {"report", "brief"}) and words <= overview_terms
 
 
 def embed(texts: list[str]) -> list[np.ndarray]:
@@ -116,7 +129,19 @@ def retrieve(db, workspace_id: str, document_ids: list[str], question: str, mode
     records = list(db.execute(statement))
     texts = [record.Chunk.text for record in records]
     vectors = [np.frombuffer(record.Chunk.vector, dtype="<f4") for record in records]
-    if mode == "compare":
+    if mode == "report" and is_overview_report(question):
+        groups = {}
+        for index, record in enumerate(records):
+            groups.setdefault(record.Chunk.document_id, []).append(index)
+        coverage = []
+        for indices in groups.values():
+            count = min(6, len(indices))
+            coverage.append(
+                [indices[0]] if count == 1 else
+                [indices[step * (len(indices) - 1) // (count - 1)] for step in range(count)]
+            )
+        selected = list(islice((item for row in zip_longest(*coverage) for item in row if item is not None), 6))
+    elif mode == "compare":
         groups = {}
         for index, record in enumerate(records):
             groups.setdefault(record.Chunk.document_id, []).append(index)
@@ -128,7 +153,7 @@ def retrieve(db, workspace_id: str, document_ids: list[str], question: str, mode
                          [vectors[index] for index in indices], overview=True, limit=2)
             selected.extend(indices[index] for index in local)
     else:
-        selected = rank(question, texts, vectors, overview=mode in {"summary", "report", "quiz"})
+        selected = rank(question, texts, vectors, overview=mode in {"summary", "quiz"})
     citations = []
     seen = set()
     for index in selected:

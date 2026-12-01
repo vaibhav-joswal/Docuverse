@@ -7,7 +7,7 @@ from typing import Literal, TypedDict
 import httpx
 from langgraph.graph import END, START, StateGraph
 
-from .retrieval import MODEL, RERANKER, retrieve, tokens
+from .retrieval import MODEL, RERANKER, is_overview_report, retrieve, tokens
 from .store import Session
 
 Mode = Literal["auto", "chat", "summary", "compare", "report", "extract", "questions", "quiz", "timeline", "table"]
@@ -82,7 +82,10 @@ def search(state: State, *, retry=False):
         selected.append(citation)
         used += len(citation["excerpt"])
     scorer = "cross-encoder" if RERANKER else "term coverage"
-    step = "Retried with original question" if retry else f"Fused BM25 and {MODEL}, reranked with {scorer}"
+    if state["mode"] == "report" and is_overview_report(query):
+        step = "Selected representative passages across the chosen documents"
+    else:
+        step = "Retried with original question" if retry else f"Fused BM25 and {MODEL}, reranked with {scorer}"
     return {"citations": selected, "trace": [*state["trace"], f"{step} · {len(selected)} passages"]}
 
 
@@ -120,10 +123,16 @@ def extractive(state: State) -> str:
             lines.append("No explicit year or ISO date was found in the selected evidence.")
         return "\n".join(lines)
     terms = set(tokens(state["question"]))
+    overview = mode == "report" and is_overview_report(state["question"])
     for item in citations[:6]:
-        sentences = re.split(r"(?<=[.!?])\s+", item["excerpt"])
-        passage = max(sentences, key=lambda sentence: len(terms.intersection(tokens(sentence))))
+        passage = item["excerpt"]
+        if not overview:
+            sentences = re.split(r"(?<=[.!?])\s+", passage)
+            passage = max(sentences, key=lambda sentence: len(terms.intersection(tokens(sentence))))
         lines.append(f"- **{item['name']}** — {passage[:700]} [{item['id']}]")
+    if overview:
+        lines.append("### Limitations\nThis brief reflects the available source excerpts. "
+                     "The material may leave research findings, methods, or supporting data unspecified.")
     return "\n\n".join(lines)
 
 
@@ -142,6 +151,12 @@ def generate(state: State):
         "citation such as [1], using only supplied IDs. If the evidence is insufficient, output exactly "
         "INSUFFICIENT_EVIDENCE. " + DIRECTIONS[state["mode"]]
     )
+    if state["mode"] == "report" and is_overview_report(state["question"]):
+        instructions += (
+            " For a general document report, describe what the material contains even when it is a sample "
+            "or does not present research findings. State those limitations explicitly. Use "
+            "INSUFFICIENT_EVIDENCE only when no usable source text is supplied."
+        )
     evidence = [{"id": item["id"], "text": item["excerpt"], "document": item["name"]}
                 for item in state["citations"]]
     response = httpx.post(url, headers={"Authorization": f"Bearer {key}"}, timeout=30, json={
@@ -163,6 +178,12 @@ def generate(state: State):
 def verify(state: State):
     draft = state["draft"].strip()
     evidence = {item["id"]: item for item in state["citations"]}
+    trace = state["trace"]
+    if (not draft or draft == "INSUFFICIENT_EVIDENCE") and evidence and (
+        state["mode"] == "report" and is_overview_report(state["question"])
+    ):
+        draft = extractive(state)
+        trace = [*trace, "Used cited source excerpts for the overview"]
     if not draft or draft == "INSUFFICIENT_EVIDENCE":
         answer = ("I couldn't find enough evidence in the selected documents. "
                   "Try a more specific question or include additional sources.")
@@ -174,7 +195,7 @@ def verify(state: State):
             used = set(evidence)
         answer = draft
     return {"answer": answer, "citations": [item for number, item in evidence.items() if number in used],
-            "trace": [*state["trace"], f"Verified {len(used)} source references"]}
+            "trace": [*trace, f"Verified {len(used)} source references"]}
 
 
 builder = StateGraph(State)

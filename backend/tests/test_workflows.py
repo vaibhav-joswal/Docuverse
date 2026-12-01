@@ -246,3 +246,43 @@ def test_inline_worker_parks_until_committed_work_wakes_it(monkeypatch):
         wakeup.set()
         thread.join(3)
     assert not thread.is_alive()
+
+
+def test_generic_report_uses_indexed_pdfs_when_provider_abstains(client, monkeypatch):
+    from backend import agent
+
+    headers, workspace = register(client)
+    indexed = []
+    for name, paragraph in (
+        ("sample-layout.pdf", "Lorem ipsum dolor sit amet. This page demonstrates paragraph typography."),
+        ("sample-table.pdf", "The template contains a heading and two empty columns."),
+    ):
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((48, 60), paragraph)
+            result = upload(client, workspace, headers, name, pdf.tobytes())
+        assert result.status_code == 202
+        indexed.append(result.json()["id"])
+        assert process_one()
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(agent, "PROVIDER", "groq")
+
+    def provider_abstains(url, **kwargs):
+        return agent.httpx.Response(200, request=agent.httpx.Request("POST", url),
+                                    json={"choices": [{"message": {"content": "INSUFFICIENT_EVIDENCE"}}]})
+
+    monkeypatch.setattr(agent.httpx, "post", provider_abstains)
+    chat = client.post(f"/api/workspaces/{workspace}/conversations", headers=headers,
+                       json={"title": "Sample PDF report"}).json()["id"]
+    prompt = "Write a research report on the key findings, supporting evidence, and limitations."
+    events = ask(client, chat, headers, question=prompt, mode="report", document_ids=indexed)
+    assert events[-1][0] == "done"
+    answer = events[-1][1]
+    assert "### Limitations" in answer["content"] and "paragraph typography" in answer["content"]
+    assert {item["document_id"] for item in answer["citations"]} == set(indexed)
+
+    focused = ask(client, chat, headers, question="Write a research report on dragon migration.",
+                  mode="report", document_ids=indexed)[-1][1]
+    assert "couldn't find enough evidence" in focused["content"]
+    assert focused["citations"] == []
