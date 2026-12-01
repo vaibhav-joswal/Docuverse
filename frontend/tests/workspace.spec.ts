@@ -6,7 +6,7 @@ const screenshotDirectory = process.env.DOCUMIND_SCREENSHOTS;
 async function capture(page: import("@playwright/test").Page, file: string) {
   if (!screenshotDirectory) return;
   await mkdir(screenshotDirectory, { recursive: true });
-  await page.screenshot({ path: resolve(screenshotDirectory, file), fullPage: true });
+  await page.screenshot({ path: resolve(screenshotDirectory, file), fullPage: true, animations: "disabled" });
 }
 
 test("demo, multi-file upload, source-grounded chat, reports, history and privacy", async ({ page, browser }) => {
@@ -74,4 +74,26 @@ test("mobile workspace keeps the source drawer and theme controls usable", async
   await page.getByRole("button", { name: "Use dark mode" }).click();
   await expect(page.getByRole("button", { name: "Use light mode" })).toBeVisible();
   await capture(page, "06-mobile-dark.png");
+});
+
+test("mobile landing stays within the viewport and the sign-in dialog restores focus", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+  await expect(signIn).toBeVisible();
+  const overflows = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflows).toBe(false);
+  await capture(page, "07-mobile-landing.png");
+  await signIn.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Sign in" });
+  await expect(dialog.getByRole("textbox", { name: "Email" })).toBeFocused();
+  for (let index = 0; index < 6; index++) {
+    await page.keyboard.press("Tab");
+    expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(signIn).toBeFocused();
 });

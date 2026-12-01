@@ -1,11 +1,11 @@
 "use client";
 
 import {
-  ArrowDownToLine, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, CircleHelp, Clipboard,
+  ArrowDownToLine, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, CircleHelp, Clipboard,
   FileText, FlaskConical, FolderOpen, GitCompare, Library, MessageSquare, Moon, PanelLeft,
   Plus, Quote, RotateCcw, Settings, Sparkles, Square, Sun, Trash2, Upload, X,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -32,6 +32,70 @@ const MODES: { value: Mode; label: string; prompt: string }[] = [
 
 function Brand() {
   return <div className="brand"><span className="brand-mark"><Library size={20} /></span><span>DocuMind <small>AI</small></span></div>;
+}
+
+function Modal({ label, busy, dismiss, children }: {
+  label: string; busy: boolean; dismiss: () => void; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    dialog?.showModal();
+    dialog?.querySelector("input")?.focus();
+    return () => {
+      dialog?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  return <dialog ref={ref} className="modal-surface" aria-labelledby={label}
+    onCancel={event => { event.preventDefault(); if (!busy) dismiss(); }}
+    onKeyDown={event => {
+      if (event.key !== "Tab") return;
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]',
+      ));
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || !last) return;
+      const boundary = event.shiftKey ? first : last;
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }}
+    onClick={event => { if (event.target === event.currentTarget && !busy) dismiss(); }}>
+    {children}
+  </dialog>;
+}
+
+function WorkspaceSample() {
+  return <figure className="hero-art" aria-label="Example of a question, an answer, and its citation">
+    <div className="sample-window">
+      <header className="sample-top">
+        <span className="sample-glyph"><Library size={17} aria-hidden="true" /></span>
+        <strong>Water Research Demo</strong>
+        <span className="sample-window-controls" aria-hidden="true"><i /><i /><i /></span>
+      </header>
+      <div className="sample-layout">
+        <div className="sample-chat">
+          <p className="sample-question">What was the Alpine Field Lab budget?</p>
+          <div className="sample-answer">
+            <span><Sparkles size={15} aria-hidden="true" /> DocuMind</span>
+            <p>The Alpine Field Lab launched with a budget of <strong>$48,000</strong>. <sup>1</sup></p>
+          </div>
+        </div>
+        <div className="sample-evidence">
+          <span className="sample-evidence-label"><Quote size={14} aria-hidden="true" /> Evidence</span>
+          <div className="sample-excerpt">
+            <strong><FileText size={13} aria-hidden="true" /> Field Research.md</strong>
+            <p>The Alpine Field Lab launched on 2023-06-12 with a budget of <mark>$48,000</mark>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><span className="sample-glyph"><Check size={16} aria-hidden="true" /></span> Every cited passage is one click away.</figcaption>
+  </figure>;
 }
 
 function Landing({ enter, dark, toggleTheme }: {
@@ -62,25 +126,16 @@ function Landing({ enter, dark, toggleTheme }: {
     <main className="landing-body">
       <section className="hero">
         <div className="hero-copy">
-          <span className="eyebrow"><span /> Document research workspace</span>
+          <span className="eyebrow"><BookOpen size={15} aria-hidden="true" /> Document research workspace</span>
           <h1>Find answers<br />in your <em>documents.</em></h1>
-          <p>Bring your sources together, compare what they say, and trace each finding back to the passage it came from.</p>
+          <p>Ask questions across your PDFs, notes, and spreadsheets. Compare sources and trace each finding back to the original passage.</p>
           <div className="hero-actions">
             <button className="primary" disabled={busy} onClick={() => handle("demo")}>{busy && !mode ? "Opening demo…" : "Open demo workspace"} <ArrowRight size={18} /></button>
             <button className="quiet-button" onClick={() => { setMode("register"); setError(""); }}>Create your workspace</button>
           </div>
           {!mode && error && <p role="alert" className="error">{error}</p>}
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
-          <div className="art-sheet sheet-back" /><div className="art-sheet sheet-middle" />
-          <div className="art-sheet sheet-front">
-            <span className="art-file"><FileText size={23} /></span>
-            <span>Research notes</span>
-            <div className="art-line" /><div className="art-line short" /><div className="art-line highlighted" /><div className="art-line medium" />
-          </div>
-          <div className="art-citation"><Quote size={17} /> Source passage <Check size={16} /></div>
-        </div>
+        <WorkspaceSample />
       </section>
       <div className="landing-features">
         <div><FolderOpen size={21} /><span><strong>Collect your sources</strong><small>PDF, Word, spreadsheets, Markdown, and text</small></span></div>
@@ -88,8 +143,8 @@ function Landing({ enter, dark, toggleTheme }: {
         <div><Quote size={21} /><span><strong>Verify the evidence</strong><small>Jump to the passage behind a citation</small></span></div>
       </div>
     </main>
-    {mode && <div className="modal-backdrop" onClick={() => !busy && setMode(null)}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" onClick={event => event.stopPropagation()} onSubmit={event => handle(mode, event)}>
+    {mode && <Modal label="auth-title" busy={busy} dismiss={() => setMode(null)}>
+      <form className="modal" onSubmit={event => handle(mode, event)}>
         <button type="button" className="icon-button modal-close" aria-label="Close" onClick={() => setMode(null)}><X size={18} /></button>
         <h2 id="auth-title">{mode === "login" ? "Sign in" : "Create a private workspace"}</h2>
         <label>Email<input type="email" name="email" autoComplete="email" required /></label>
@@ -97,7 +152,7 @@ function Landing({ enter, dark, toggleTheme }: {
         {error && <p role="alert" className="error">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
       </form>
-    </div>}
+    </Modal>}
   </div>;
 }
 
@@ -200,12 +255,6 @@ function Workspace({ account, exit, dark, toggleTheme }: {
   useEffect(() => {
     if (highlight) document.getElementById(`passage-${highlight}`)?.scrollIntoView({ block: "center" });
   }, [highlight, preview, panel]);
-  useEffect(() => {
-    if (!dialog) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape" && !dialogBusy) setDialog(null); };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [dialog, dialogBusy]);
 
   function switchChat(id: string) {
     if (id && id === conversation) { setPanel(null); return; }
@@ -380,17 +429,17 @@ function Workspace({ account, exit, dark, toggleTheme }: {
 
   return <div className="app-shell">
     <header className="app-bar">
-      <div className="app-identity"><button className="icon-button mobile-control" aria-label="Open documents" onClick={() => setPanel(panel === "documents" ? null : "documents")}><PanelLeft size={19} /></button><Brand /></div>
+      <div className="app-identity"><button className="icon-button mobile-control" aria-label="Open documents" aria-expanded={panel === "documents"} aria-controls="documents-panel" onClick={() => setPanel(panel === "documents" ? null : "documents")}><PanelLeft size={19} /></button><Brand /></div>
       <div className="app-actions">
         <button className="quiet-button eval-button" onClick={showEvaluation} aria-label="Evaluation"><FlaskConical size={17} /><span>Evaluation</span></button>
         <button className="icon-button" aria-label={dark ? "Use light mode" : "Use dark mode"} onClick={toggleTheme}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
         <button className="avatar" aria-label="Account settings" onClick={() => setDialog({ kind: "account" })}>{account.demo ? "D" : account.email?.charAt(0).toUpperCase() || "A"}</button>
-        <button className="icon-button mobile-control" aria-label="Open evidence" onClick={() => setPanel(panel === "evidence" ? null : "evidence")}><Quote size={18} /></button>
+        <button className="icon-button mobile-control" aria-label="Open evidence" aria-expanded={panel === "evidence"} aria-controls="evidence-panel" onClick={() => setPanel(panel === "evidence" ? null : "evidence")}><Quote size={18} /></button>
       </div>
     </header>
     <div className="app-grid">
       {panel && <button className="panel-overlay" aria-label="Close side panel" onClick={() => setPanel(null)} />}
-      <aside className={`left-panel ${panel === "documents" ? "panel-open" : ""}`} aria-label="Documents and chats">
+      <aside id="documents-panel" className={`left-panel ${panel === "documents" ? "panel-open" : ""}`} aria-label="Documents and chats">
         <div className="section-caption">Workspace</div>
         <div className="workspace-picker">
           <FolderOpen size={17} /><select aria-label="Workspace" value={workspace} disabled={busy || uploading} onChange={event => switchWorkspace(event.target.value)}>
@@ -408,14 +457,14 @@ function Workspace({ account, exit, dark, toggleTheme }: {
         <button className={`upload-zone ${drag ? "drag-over" : ""}`} type="button" disabled={!workspace || uploading}
           onClick={() => fileInput.current?.click()} onDragOver={event => { event.preventDefault(); setDrag(true); }}
           onDragLeave={() => setDrag(false)} onDrop={event => { event.preventDefault(); setDrag(false); void pushFiles(Array.from(event.dataTransfer.files)); }}>
-          <Upload size={17} /><span>{uploading ? "Uploading files…" : "Add documents"}</span><small>Drop files here · Up to 8 MB each</small>
+          <span className="upload-icon"><Upload size={17} aria-hidden="true" /></span><span className="upload-copy">{uploading ? "Uploading files…" : "Add documents"}<small>Drop files here · Up to 8 MB each</small></span>
         </button>
         <input ref={fileInput} type="file" aria-label="Upload documents" accept=".pdf,.docx,.txt,.md,.csv,.xlsx" hidden multiple onChange={event => pushFiles(Array.from(event.target.files ?? []))} />
         <div className="file-list">
-          {docs.map(doc => <div className="file-row" key={doc.id}>
+          {docs.map(doc => <div className="file-row" data-selected={selected.includes(doc.id)} key={doc.id}>
             <input type="checkbox" aria-label={`Select ${doc.name}`} checked={selected.includes(doc.id)} disabled={doc.status !== "completed" || busy}
               onChange={event => setSelected(old => event.target.checked ? [...old, doc.id] : old.filter(id => id !== doc.id))} />
-            <button className="file-main" onClick={() => viewDocument(doc.id)} title={doc.name}><FileText size={16} /><span>{doc.name}<small>{doc.status === "completed" ? `${Math.max(1, Math.round(doc.size / 1024))} KB · Ready` : doc.status === "failed" ? doc.error ?? "Indexing failed" : `${doc.status === "queued" ? "Queued" : "Indexing"} · ${doc.progress}%`}</small></span></button>
+            <button className="file-main" onClick={() => viewDocument(doc.id)} title={doc.name}><span className="file-icon"><FileText size={16} aria-hidden="true" /></span><span className="file-label">{doc.name}<small>{doc.status === "completed" ? `${Math.max(1, Math.round(doc.size / 1024))} KB · Ready` : doc.status === "failed" ? doc.error ?? "Indexing failed" : `${doc.status === "queued" ? "Queued" : "Indexing"} · ${doc.progress}%`}</small></span></button>
             {doc.status === "failed" && <button className="icon-button tiny" aria-label={`Retry ${doc.name}`} onClick={() => mutate<Doc>(`/documents/${doc.id}/retry`, "POST").then(item => setDocs(old => old.map(file => file.id === item.id ? item : file))).catch(errorMessage)}><RotateCcw size={14} /></button>}
             <button className="icon-button tiny" disabled={busy} aria-label={`Delete ${doc.name}`} onClick={() => setDialog({
               kind: "confirm", heading: "Delete document?", detail: doc.name, save: async () => {
@@ -432,7 +481,7 @@ function Workspace({ account, exit, dark, toggleTheme }: {
         <div className="sidebar-heading history-heading"><h2>Conversations</h2><button className="icon-button tiny" aria-label="New conversation" disabled={busy} onClick={() => switchChat("")}><Plus size={17} /></button></div>
         <div className="chat-list">
           {!conversations.length && <small className="muted">Your chats will appear here.</small>}
-          {conversations.map(chat => <button className={`chat-row ${conversation === chat.id ? "active" : ""}`} key={chat.id} disabled={busy} onClick={() => switchChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span></button>)}
+          {conversations.map(chat => <button className={`chat-row ${conversation === chat.id ? "active" : ""}`} key={chat.id} aria-current={conversation === chat.id ? "true" : undefined} disabled={busy} onClick={() => switchChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span></button>)}
         </div>
         <button className="sidebar-account quiet-button" onClick={() => setDialog({ kind: "account" })}><Settings size={16} /> Settings</button>
       </aside>
@@ -455,7 +504,7 @@ function Workspace({ account, exit, dark, toggleTheme }: {
         </div>
         <div className="chat-scroll">
           {!messages.length && !busy ? <div className="chat-empty">
-            <div className="welcome-icon"><Sparkles size={25} /></div>
+            <div className="welcome-icon"><Sparkles size={27} aria-hidden="true" /></div>
             <h1>{completed ? "What would you like to know?" : "Start with a source"}</h1>
             <p>{completed ? "Ask a question, compare sources, or create a research brief from your documents." : "Add documents to this workspace. Once they’re ready, you can ask questions and check the supporting passages."}</p>
             {completed ? <div className="suggestions">
@@ -489,7 +538,7 @@ function Workspace({ account, exit, dark, toggleTheme }: {
           {generation === "extractive" && <p className="generation-note">Extractive mode · Answers quote indexed passages.</p>}
         </div>
       </main>
-      <aside className={`right-panel ${panel === "evidence" ? "panel-open" : ""}`} aria-label="Evidence and document preview">
+      <aside id="evidence-panel" className={`right-panel ${panel === "evidence" ? "panel-open" : ""}`} aria-label="Evidence and document preview">
         <header className="evidence-heading"><Quote size={18} /><h2>{preview ? "Document preview" : "Evidence"}</h2>{preview && <button className="icon-button tiny" aria-label="Back to citations" onClick={() => { setPreview(null); setHighlight(""); }}><X size={17} /></button>}</header>
         {preview ? <div className="preview">
           <h3>{preview.name}</h3>
@@ -499,14 +548,14 @@ function Workspace({ account, exit, dark, toggleTheme }: {
             {(passage.page || passage.section) && <small>{passage.page ? `Page ${passage.page} ` : ""}{passage.section}</small>}
             <p>{passage.text}</p></div>)}
         </div> : sources.length ? <div className="evidence-list">{sources.map(item => <button key={item.chunk_id} className="source-card" onClick={() => viewDocument(item.document_id, item.chunk_id)}>
-          <span className="source-card-name"><b>{item.id}</b><strong>{item.name}</strong></span>
+          <span className="source-card-name"><b>{item.id}</b><strong>{item.name}</strong><ArrowUpRight size={15} aria-hidden="true" /></span>
           <span className="source-meta">{item.page ? `Page ${item.page}` : item.section ?? "Document excerpt"}</span>
           <span className="source-excerpt">{item.excerpt}</span>
         </button>)}</div> : <div className="evidence-empty"><span><Quote size={23} /></span><h3>No citations yet</h3><p>Ask a question to see the source passages alongside your answer.</p></div>}
       </aside>
     </div>
-    {dialog && <div className="modal-backdrop" onClick={() => !dialogBusy && setDialog(null)}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="workspace-modal" onClick={event => event.stopPropagation()} onSubmit={submitDialog}>
+    {dialog && <Modal label="workspace-modal" busy={dialogBusy} dismiss={() => setDialog(null)}>
+      <form className="modal" onSubmit={submitDialog}>
         <button type="button" className="icon-button modal-close" aria-label="Close" onClick={() => setDialog(null)}><X size={18} /></button>
         <h2 id="workspace-modal">{dialog.kind === "account" ? "Account settings" : dialog.kind === "evaluation" ? "Retrieval evaluation" : "heading" in dialog ? dialog.heading : ""}</h2>
         {dialog.kind === "account" && <><p>{account.email ?? "Demo account · Expires after 24 hours"}</p>
@@ -521,7 +570,7 @@ function Workspace({ account, exit, dark, toggleTheme }: {
         {dialog.kind === "title" && <><label>Title<input value={dialogValue} onChange={event => setDialogValue(event.target.value)} maxLength={100} required /></label><button className="primary" disabled={dialogBusy || !dialogValue.trim()}>Save</button></>}
         {dialog.kind === "confirm" && <><p>{dialog.detail}</p><button className="primary danger" disabled={dialogBusy}>Delete</button></>}
       </form>
-    </div>}
+    </Modal>}
   </div>;
 }
 
