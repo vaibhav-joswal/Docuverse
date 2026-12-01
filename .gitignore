@@ -21,3 +21,19 @@ doc_cache/
 # System
 desktop.ini
 Thumbs.db
+
+# DocuMind AI
+*.db
+*.db-shm
+*.db-wal
+.pytest_cache/
+.ruff_cache/
+node_modules/
+.next/
+out/
+playwright-report/
+test-results/
+.env.local
+*.tsbuildinfo
+
+next-env.d.ts

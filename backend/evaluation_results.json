@@ -1,0 +1,22 @@
+{
+  "cases": 14,
+  "passages": 9,
+  "embedding": "sentence-transformers/all-MiniLM-L6-v2",
+  "reranker": "BAAI/bge-reranker-base",
+  "runs": [
+    {
+      "name": "FAISS dense baseline",
+      "precision_at_3": 0.381,
+      "recall_at_3": 1.0,
+      "mrr": 0.8452,
+      "latency_ms": 4.375
+    },
+    {
+      "name": "Hybrid + rerank",
+      "precision_at_3": 0.381,
+      "recall_at_3": 1.0,
+      "mrr": 0.9643,
+      "latency_ms": 136.221
+    }
+  ]
+}

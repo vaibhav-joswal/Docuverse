@@ -1,0 +1,28 @@
+# Free Docker API. Deploy the Next.js frontend on Vercel.
+services:
+  - type: web
+    name: documind-ai-api
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: feature/documind-v2
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /readyz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: INLINE_WORKER
+        value: "1"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: LLM_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
